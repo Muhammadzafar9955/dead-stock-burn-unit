@@ -1,0 +1,6 @@
+*.bak
+Copy.html
+*Copy.html
+* - Copy.html
+.DS_Store
+Thumbs.db
