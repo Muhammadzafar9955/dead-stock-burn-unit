@@ -156,7 +156,9 @@ input:focus-visible,
   display: block; margin: 0 auto 1rem;
   width: clamp(96px, 14vw, 168px); height: auto;
   filter: drop-shadow(0 6px 18px rgba(0,0,0,.45));
-  animation: splashLogo .9s cubic-bezier(.2,.8,.2,1) both;
+  animation: splashFlip .95s cubic-bezier(.2,.8,.2,1) both;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
 }
 
 /* ----- animated text ----- */
@@ -196,6 +198,12 @@ input:focus-visible,
 
 @keyframes splashBg { from { transform: scale(1.08); } to { transform: scale(1.0); } }
 @keyframes splashLogo { from { opacity: 0; transform: scale(.8) translateY(10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes splashFlip {
+  0%   { opacity: 0; transform: perspective(800px) rotateY(-90deg) scale(.88); }
+  55%  { opacity: 1; transform: perspective(800px) rotateY(14deg) scale(1.03); }
+  78%  { opacity: 1; transform: perspective(800px) rotateY(-5deg) scale(1); }
+  100% { opacity: 1; transform: perspective(800px) rotateY(0deg) scale(1); }
+}
 @keyframes splashFadeUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes splashGlow { 0%, 100% { text-shadow: 0 2px 14px rgba(0,0,0,.4); } 50% { text-shadow: 0 2px 14px rgba(0,0,0,.4), 0 0 22px rgba(132,222,179,.55); } }
 @keyframes splashLine { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -640,6 +648,45 @@ table thead tr:first-child th { position: sticky; top: 0; z-index: 3; }
 @media print {
   .table-scroll { overflow: visible; }
   .table-scroll thead tr:first-child th, .table-scroll tbody td:first-child, table thead tr:first-child th { position: static; }
+}
+/* ==================================================================
+   Simple cursor + hover animation
+   ================================================================== */
+.cursor-dot {
+  position: fixed; left: 0; top: 0; z-index: 10001;
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--accent); background: rgba(29, 78, 216, .16);
+  pointer-events: none; opacity: 0; transform: translate3d(-50vw, -50vh, 0) translate(-50%, -50%);
+  transition: width .18s ease, height .18s ease, background-color .18s ease, border-color .18s ease, opacity .18s ease;
+}
+.cursor-dot.visible { opacity: 1; }
+.cursor-dot.hover { width: 30px; height: 30px; background: rgba(245, 158, 11, .20); border-color: var(--accent-4); }
+
+/* soft light-yellow fading trailing tail; normal cursor stays visible */
+.cursor-trail {
+  position: fixed; left: 0; top: 0; z-index: 10000;
+  width: 11px; height: 11px; border-radius: 50%;
+  background: rgba(255, 244, 176, .55);
+  box-shadow:
+    0 0 8px 4px rgba(255, 244, 150, .28),
+    0 0 18px 8px rgba(255, 235, 125, .16);
+  pointer-events: none; opacity: 0; transform: translate3d(-50vw, -50vh, 0) translate(-50%, -50%);
+  transition: opacity .22s ease;
+}
+.cursor-trail.visible { /* per-dot opacity is set smoothly in JS */ }
+
+/* simple hover lift + color on controls */
+.btn, .nav-btn, .subtab {
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+.btn:hover, .nav-btn:hover, .subtab:hover, a:hover { transform: translateY(-1px); }
+.btn:hover, .nav-btn:hover, .subtab:hover { box-shadow: var(--shadow); }
+.contenteditable-hover-fix { transform: none; }
+
+@media (hover: none), (pointer: coarse) { .cursor-dot, .cursor-trail { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .cursor-dot, .cursor-trail { display: none; }
+  .btn:hover, .nav-btn:hover, .subtab:hover, a:hover { transform: none; }
 }
 </style>
 <noscript>
@@ -3669,9 +3716,76 @@ function initDocs() {
     } catch (e) { /* ignore bad data */ }
   }
 
+  /* ---------------- simple cursor + hover animation ---------------- */
+  function initCursorAnimation() {
+    var reduceMotionLocal = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+    if (reduceMotionLocal || finePointer === false) { return; }
+    if ($('cursorDot')) { return; }
+
+    var dot = document.createElement('div');
+    dot.id = 'cursorDot'; dot.className = 'cursor-dot'; dot.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(dot);
+
+    /* fading light-yellow tail */
+    var TRAIL_COUNT = 14;
+    var trail = [], trailPos = [];
+    var x = window.innerWidth / 2, y = window.innerHeight / 2, cx = x, cy = y;
+    var interactiveSelector = 'a,button,input,select,textarea,[contenteditable="true"],[role="button"],.btn,.nav-btn,.subtab';
+    var tailVisible = false;
+
+    for (var i = 0; i < TRAIL_COUNT; i++) {
+      var t = document.createElement('div');
+      t.className = 'cursor-trail'; t.setAttribute('aria-hidden', 'true');
+      t.style.width = (11 - i * 0.22).toFixed(2) + 'px';
+      t.style.height = (11 - i * 0.22).toFixed(2) + 'px';
+      document.body.appendChild(t);
+      trail.push(t); trailPos.push({ x: cx, y: cy });
+    }
+
+    document.addEventListener('mousemove', function (e) {
+      x = e.clientX; y = e.clientY;
+      tailVisible = true;
+      dot.classList.add('visible');
+      for (var k = 0; k < trail.length; k++) { trail[k].style.opacity = (1 - k / (TRAIL_COUNT + 3)) * 0.34; }
+    });
+    document.addEventListener('mouseleave', function () {
+      tailVisible = false;
+      dot.classList.remove('visible');
+      for (var k = 0; k < trail.length; k++) { trail[k].style.opacity = 0; }
+    });
+    document.addEventListener('mouseover', function (e) {
+      if (e.target && e.target.closest && e.target.closest(interactiveSelector)) { dot.classList.add('hover'); }
+    });
+    document.addEventListener('mouseout', function (e) {
+      var related = e.relatedTarget;
+      if (!related || !related.closest || !related.closest(interactiveSelector)) { dot.classList.remove('hover'); }
+    });
+
+    function frame() {
+      /* normal cursor + custom dot + soft trailing light-yellow glow */
+      cx += (x - cx) * 0.24; cy += (y - cy) * 0.24;
+      dot.style.transform = 'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,0) translate(-50%,-50%)';
+
+      var prevX = cx, prevY = cy;
+      for (var k = 0; k < trail.length; k++) {
+        var ease = 0.30 - k * 0.008; if (ease < 0.11) { ease = 0.11; }
+        trailPos[k].x += (prevX - trailPos[k].x) * ease;
+        trailPos[k].y += (prevY - trailPos[k].y) * ease;
+        trail[k].style.transform = 'translate3d(' + trailPos[k].x.toFixed(2) + 'px,' + trailPos[k].y.toFixed(2) + 'px,0) translate(-50%,-50%)';
+        /* slowly fade toward the end of tail; hidden only after trail catches up */
+        if (!tailVisible) { /* CSS transition fades opacity set to 0 on mouseleave */ }
+        prevX = trailPos[k].x; prevY = trailPos[k].y;
+      }
+      window.requestAnimationFrame(frame);
+    }
+    window.requestAnimationFrame(frame);
+  }
+
   /* ---------------- boot ---------------- */
   function init() {
     initSplash();
+    initCursorAnimation();
     initNav();
     initSectionTabs();
     initSearch();
