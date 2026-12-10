@@ -652,11 +652,15 @@ table thead tr:first-child th { position: sticky; top: 0; z-index: 3; }
 /* ==================================================================
    Simple cursor + hover animation
    ================================================================== */
+/* custom glowing circle replaces the normal mouse pointer */
+html, body, body *, body *::before, body *::after { cursor: none !important; }
+
 .cursor-dot {
   position: fixed; left: 0; top: 0; z-index: 10001;
-  width: 14px; height: 14px; border-radius: 50%;
-  border: 2px solid var(--accent); background: rgba(29, 78, 216, .16);
-  pointer-events: none; opacity: 0; transform: translate3d(-50vw, -50vh, 0) translate(-50%, -50%);
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 1px solid rgba(255, 244, 176, .95); background: rgba(255, 244, 176, .88);
+  box-shadow: 0 0 7px 3px rgba(255,244,150,.55), 0 0 16px 7px rgba(255,235,125,.28);
+  pointer-events: none; opacity: 1; transform: translate3d(-50vw, -50vh, 0) translate(-50%, -50%);
   transition: width .18s ease, height .18s ease, background-color .18s ease, border-color .18s ease, opacity .18s ease;
 }
 .cursor-dot.visible { opacity: 1; }
@@ -683,9 +687,9 @@ table thead tr:first-child th { position: sticky; top: 0; z-index: 3; }
 .btn:hover, .nav-btn:hover, .subtab:hover { box-shadow: var(--shadow); }
 .contenteditable-hover-fix { transform: none; }
 
-@media (hover: none), (pointer: coarse) { .cursor-dot, .cursor-trail { display: none; } }
+/* mobile + touch + coarse pointers keep custom cursor */
 @media (prefers-reduced-motion: reduce) {
-  .cursor-dot, .cursor-trail { display: none; }
+  /* custom cursor remains; hover transforms are reset only for hover styling */
   .btn:hover, .nav-btn:hover, .subtab:hover, a:hover { transform: none; }
 }
 </style>
@@ -693,6 +697,7 @@ table thead tr:first-child th { position: sticky; top: 0; z-index: 3; }
   <style>
     #app { display: flex !important; opacity: 1 !important; }
     #splash { display: none !important; }
+    html, body, body *, body *::before, body *::after { cursor: auto !important; }
   </style>
 </noscript>
 </head>
@@ -3718,71 +3723,99 @@ function initDocs() {
 
   /* ---------------- simple cursor + hover animation ---------------- */
   function initCursorAnimation() {
-    var reduceMotionLocal = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
-    if (reduceMotionLocal || finePointer === false) { return; }
+    /* Works on mouse, touch + pen; no pointer-type / reduced-motion early exit. */
     if ($('cursorDot')) { return; }
 
     var dot = document.createElement('div');
-    dot.id = 'cursorDot'; dot.className = 'cursor-dot'; dot.setAttribute('aria-hidden', 'true');
+    dot.id = 'cursorDot'; dot.className = 'cursor-dot visible'; dot.setAttribute('aria-hidden', 'true');
     document.body.appendChild(dot);
 
-    /* fading light-yellow tail */
-    var TRAIL_COUNT = 14;
+    /* fading light-yellow glowing trail */
+    var TRAIL_COUNT = 18;
     var trail = [], trailPos = [];
     var x = window.innerWidth / 2, y = window.innerHeight / 2, cx = x, cy = y;
     var interactiveSelector = 'a,button,input,select,textarea,[contenteditable="true"],[role="button"],.btn,.nav-btn,.subtab';
-    var tailVisible = false;
+    var lastMoveAt = 0;
 
     for (var i = 0; i < TRAIL_COUNT; i++) {
       var t = document.createElement('div');
       t.className = 'cursor-trail'; t.setAttribute('aria-hidden', 'true');
-      t.style.width = (11 - i * 0.22).toFixed(2) + 'px';
-      t.style.height = (11 - i * 0.22).toFixed(2) + 'px';
+      t.style.width = (12 - i * 0.20).toFixed(2) + 'px';
+      t.style.height = (12 - i * 0.20).toFixed(2) + 'px';
       document.body.appendChild(t);
       trail.push(t); trailPos.push({ x: cx, y: cy });
     }
 
-    document.addEventListener('mousemove', function (e) {
-      x = e.clientX; y = e.clientY;
-      tailVisible = true;
-      dot.classList.add('visible');
-      for (var k = 0; k < trail.length; k++) { trail[k].style.opacity = (1 - k / (TRAIL_COUNT + 3)) * 0.34; }
-    });
-    document.addEventListener('mouseleave', function () {
-      tailVisible = false;
-      dot.classList.remove('visible');
-      for (var k = 0; k < trail.length; k++) { trail[k].style.opacity = 0; }
-    });
-    document.addEventListener('mouseover', function (e) {
-      if (e.target && e.target.closest && e.target.closest(interactiveSelector)) { dot.classList.add('hover'); }
-    });
-    document.addEventListener('mouseout', function (e) {
-      var related = e.relatedTarget;
+    function markHover(target) {
+      if (target && target.closest && target.closest(interactiveSelector)) { dot.classList.add('hover'); }
+    }
+    function clearHover(related) {
       if (!related || !related.closest || !related.closest(interactiveSelector)) { dot.classList.remove('hover'); }
-    });
+    }
+    function pulseTrail() {
+      for (var k = 0; k < trail.length; k++) { trail[k].style.opacity = (1 - k / (TRAIL_COUNT + 3)) * 0.38; }
+    }
+    function moveTo(px, py) {
+      if (px == null || py == null || isNaN(px) || isNaN(py)) { return; }
+      x = px; y = py;
+      dot.classList.add('visible');
+      lastMoveAt = +new Date();
+      pulseTrail();
+    }
+
+    /* Mouse + pen + touch + mobile */
+    document.addEventListener('pointermove', function (e) { moveTo(e.clientX, e.clientY); markHover(e.target); }, { passive: true });
+    document.addEventListener('pointerdown', function (e) { moveTo(e.clientX, e.clientY); markHover(e.target); dot.classList.add('hover'); }, { passive: true });
+    document.addEventListener('pointerup', function () { dot.classList.remove('hover'); }, { passive: true });
+    document.addEventListener('pointercancel', function () { dot.classList.remove('hover'); }, { passive: true });
+    document.addEventListener('mousemove', function (e) { moveTo(e.clientX, e.clientY); markHover(e.target); });
+    document.addEventListener('mouseover', function (e) { markHover(e.target); });
+    document.addEventListener('mouseout', function (e) { clearHover(e.relatedTarget); });
+    document.addEventListener('mouseleave', function () { /* on mobile, keep last touched cursor; trail fades by itself */ });
+
+    function touchPoint(e) {
+      if (e.touches && e.touches.length) { return e.touches[0]; }
+      if (e.changedTouches && e.changedTouches.length) { return e.changedTouches[0]; }
+      return null;
+    }
+    function handleTouch(e) {
+      var p = touchPoint(e); if (!p) { return; }
+      moveTo(p.clientX, p.clientY);
+      markHover(e.target);
+      dot.classList.add('hover');
+    }
+    document.addEventListener('touchstart', handleTouch, { passive: true });
+    document.addEventListener('touchmove', handleTouch, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      var p = touchPoint(e); if (p) { moveTo(p.clientX, p.clientY); }
+      dot.classList.remove('hover');
+      /* cursor + trail remain at last touched point, then trail fades */
+    }, { passive: true });
+    document.addEventListener('touchcancel', function () { dot.classList.remove('hover'); }, { passive: true });
 
     function frame() {
-      /* normal cursor + custom dot + soft trailing light-yellow glow */
       cx += (x - cx) * 0.24; cy += (y - cy) * 0.24;
       dot.style.transform = 'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,0) translate(-50%,-50%)';
 
       var prevX = cx, prevY = cy;
+      /* spatial fade toward tail + temporal fade after movement stops */
+      var idle = +new Date() - lastMoveAt;
+      var idleFade = idle < 120 ? 1 : Math.max(0, 1 - (idle - 120) / 900);
       for (var k = 0; k < trail.length; k++) {
-        var ease = 0.30 - k * 0.008; if (ease < 0.11) { ease = 0.11; }
+        var ease = 0.30 - k * 0.006; if (ease < 0.12) { ease = 0.12; }
         trailPos[k].x += (prevX - trailPos[k].x) * ease;
         trailPos[k].y += (prevY - trailPos[k].y) * ease;
         trail[k].style.transform = 'translate3d(' + trailPos[k].x.toFixed(2) + 'px,' + trailPos[k].y.toFixed(2) + 'px,0) translate(-50%,-50%)';
-        /* slowly fade toward the end of tail; hidden only after trail catches up */
-        if (!tailVisible) { /* CSS transition fades opacity set to 0 on mouseleave */ }
+        trail[k].style.opacity = ((1 - k / (TRAIL_COUNT + 3)) * 0.38 * idleFade).toFixed(3);
         prevX = trailPos[k].x; prevY = trailPos[k].y;
       }
-      window.requestAnimationFrame(frame);
+      window.setTimeout(frame, 16);
     }
-    window.requestAnimationFrame(frame);
+    pulseTrail();
+    window.setTimeout(frame, 16);
   }
 
-  /* ---------------- boot ---------------- */
+/* ---------------- boot ---------------- */
   function init() {
     initSplash();
     initCursorAnimation();
